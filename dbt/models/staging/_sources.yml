@@ -1,0 +1,64 @@
+version: 2
+
+sources:
+  - name: gold
+    description: >
+      Tables Gold chargées par gold_to_postgres.py depuis les Parquet Spark.
+      Stockées dans le schéma `staging` de la base rte_energy.
+    database: rte_energy
+    schema: staging
+
+    tables:
+      - name: generation_by_type_hourly
+        description: "Production électrique agrégée à l'heure par filière (MW + MWh)."
+        columns:
+          - name: production_type
+            description: "Filière de production (NUCLEAR, SOLAR, WIND_ONSHORE…)"
+          - name: hour_ts
+            description: "Horodatage tronqué à l'heure."
+          - name: avg_mw
+            description: "Puissance moyenne en MW sur l'heure."
+          - name: total_mwh
+            description: "Énergie produite en MWh (avg_mw × 1h)."
+          - name: hour
+            description: "Heure de la journée (0–23), utile pour les filtres."
+
+      - name: consumption_hourly
+        description: "Consommation nationale horaire (MW + MWh)."
+        columns:
+          - name: hour_ts
+            description: "Horodatage tronqué à l'heure."
+          - name: avg_mw
+            description: "Consommation moyenne en MW."
+          - name: min_mw
+            description: "Consommation minimale observée sur l'heure."
+          - name: max_mw
+            description: "Consommation maximale observée sur l'heure."
+          - name: total_mwh
+            description: "Énergie consommée en MWh."
+
+      - name: energy_mix_daily
+        description: "Mix énergétique journalier — part de chaque filière dans la production totale."
+        columns:
+          - name: production_type
+            description: "Filière de production."
+          - name: total_mwh
+            description: "Énergie produite par la filière sur la journée (MWh)."
+          - name: pct_of_total
+            description: "Part de cette filière dans la production totale (%)."
+
+      - name: cross_border_balance_daily
+        description: "Solde journalier des échanges physiques aux frontières."
+        columns:
+          - name: sender_country
+            description: "Pays source du flux."
+          - name: receiver_country
+            description: "Pays destination du flux."
+          - name: export_mwh
+            description: "Énergie exportée (flux positifs) en MWh."
+          - name: import_mwh
+            description: "Énergie importée (flux négatifs) en MWh."
+          - name: net_flow_mwh
+            description: "Solde net : positif = exportateur net, négatif = importateur net."
+          - name: balance_status
+            description: "Statut résumé : EXPORT_NET | IMPORT_NET | BALANCED."

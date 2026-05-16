@@ -1,0 +1,21 @@
+# Dépendances Python pour l'image Airflow custom
+
+# PySpark (inclut spark-submit + moteur de calcul local)
+pyspark==3.5.1
+
+# Intégration Spark (SparkSubmitOperator)
+apache-airflow-providers-apache-spark==4.7.1
+
+# Requêtes HTTP (ingestion API RTE)
+requests==2.31.0
+
+# Lecture/écriture Parquet depuis les DAGs
+pyarrow==15.0.2
+pandas==2.2.2
+
+# Connexion PostgreSQL
+psycopg2-binary==2.9.9
+
+# dbt-core + adapter PostgreSQL (exécution des modèles dbt depuis Airflow)
+dbt-core==1.8.3
+dbt-postgres==1.8.2

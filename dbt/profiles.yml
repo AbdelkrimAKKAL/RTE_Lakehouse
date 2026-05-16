@@ -1,0 +1,27 @@
+rte_lakehouse:
+  target: prod
+
+  outputs:
+    # prod : connexion depuis l'intérieur du réseau Docker (hostname = postgres)
+    prod:
+      type: postgres
+      host: postgres
+      port: 5432
+      user: rte_user
+      password: rte_pass
+      dbname: rte_energy
+      schema: marts
+      threads: 2
+      connect_timeout: 10
+
+    # dev : connexion depuis l'hôte (localhost) pour développer les modèles localement
+    dev:
+      type: postgres
+      host: localhost
+      port: 5432
+      user: rte_user
+      password: rte_pass
+      dbname: rte_energy
+      schema: marts_dev
+      threads: 4
+      connect_timeout: 10

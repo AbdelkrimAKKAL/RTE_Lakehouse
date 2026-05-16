@@ -1,0 +1,77 @@
+version: 2
+
+models:
+  - name: stg_generation_hourly
+    description: >
+      Production électrique horaire par filière, enrichie de labels français
+      et du flag is_renewable. Vue légère sur la table Gold.
+    columns:
+      - name: production_type
+        description: "Code filière ENTSOE (NUCLEAR, SOLAR, FOSSIL_GAS…)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [NUCLEAR, WIND_ONSHORE, WIND_OFFSHORE, SOLAR,
+                       HYDRO_RUN_OF_RIVER_AND_POUNDAGE, HYDRO_WATER_RESERVOIR,
+                       HYDRO_PUMPED_STORAGE, FOSSIL_GAS, FOSSIL_HARD_COAL,
+                       FOSSIL_OIL, BIOMASS, WASTE]
+      - name: hour_ts
+        description: "Horodatage tronqué à l'heure."
+        tests:
+          - not_null
+      - name: avg_mw
+        description: "Puissance moyenne en MW."
+        tests:
+          - not_null
+      - name: total_mwh
+        description: "Énergie produite en MWh sur l'heure."
+        tests:
+          - not_null
+      - name: is_renewable
+        description: "TRUE si la filière est renouvelable."
+        tests:
+          - not_null
+      - name: energy_category
+        description: "Renouvelable | Bas carbone | Fossile"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Renouvelable', 'Bas carbone', 'Fossile']
+
+  - name: stg_consumption_hourly
+    description: >
+      Consommation nationale horaire (type REALISED uniquement),
+      enrichie d'une colonne period_of_day et de l'amplitude horaire.
+    columns:
+      - name: hour_ts
+        description: "Horodatage tronqué à l'heure."
+        tests:
+          - not_null
+          - unique
+      - name: avg_mw
+        description: "Consommation moyenne en MW."
+        tests:
+          - not_null
+      - name: period_of_day
+        description: "Nuit | Matin | Journée | Soirée"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Nuit', 'Matin', 'Journée', 'Soirée']
+
+  - name: stg_energy_mix_daily
+    description: >
+      Mix énergétique journalier par filière avec pourcentage du total.
+      Enrichi des mêmes labels et catégories que stg_generation_hourly.
+    columns:
+      - name: production_type
+        tests:
+          - not_null
+      - name: pct_of_total
+        description: "Part de la filière dans la production journalière (0–100)."
+        tests:
+          - not_null
+      - name: total_mwh
+        tests:
+          - not_null
+

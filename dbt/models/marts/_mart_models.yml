@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: mart_daily_energy_summary
+    description: >
+      Table principale du dashboard. Un enregistrement par jour.
+      Contient tous les KPIs : production, consommation, % renouvelable,
+      bilan énergétique, taux d'auto-suffisance.
+    columns:
+      - name: report_date
+        description: "Date du rapport (clé primaire)."
+        tests:
+          - not_null
+          - unique
+      - name: total_generation_mwh
+        description: "Production électrique totale du jour (MWh)."
+        tests:
+          - not_null
+      - name: total_consumption_mwh
+        description: "Consommation nationale totale du jour (MWh)."
+        tests:
+          - not_null
+      - name: renewable_pct
+        description: "Part des renouvelables dans la production (%)."
+        tests:
+          - not_null
+      - name: low_carbon_pct
+        description: "Part du bas carbone (nucléaire + renouvelables) dans la production (%)."
+        tests:
+          - not_null
+      - name: self_sufficiency_pct
+        description: >
+          Taux d'auto-suffisance : production / consommation × 100.
+          > 100% = France produit plus qu'elle ne consomme (exportatrice nette).
+        tests:
+          - not_null
+      - name: energy_balance_mwh
+        description: "Bilan : production - consommation (MWh). Positif = surplus."
+        tests:
+          - not_null
+
+  - name: mart_renewable_trends
+    description: >
+      Tendance mensuelle de la production renouvelable et de la consommation.
+      Inclut la variation mois sur mois du % renouvelable (LAG).
+    columns:
+      - name: month_start
+        description: "Première date du mois (clé de jointure temporelle)."
+        tests:
+          - not_null
+          - unique
+      - name: avg_renewable_pct
+        description: "Pourcentage renouvelable moyen sur le mois."
+        tests:
+          - not_null
+      - name: renewable_pct_mom_change
+        description: >
+          Variation du % renouvelable par rapport au mois précédent (LAG).
+          NULL pour le premier mois du dataset.
+

@@ -1,0 +1,198 @@
+# RTE Lakehouse — Docker Compose
+# Stack : Spark 3.5 | Airflow 2.9 | PostgreSQL 15 | Streamlit
+
+# Ancre YAML : config partagée entre tous les services Airflow (webserver, scheduler, init)
+x-airflow-common:
+  &airflow-common
+  build:
+    context: ./airflow
+    dockerfile: Dockerfile
+  environment:
+    &airflow-common-env
+    # Executor local : pas besoin de Redis/Celery, parfait pour le dev
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    # Connexion à la base Airflow (métadonnées DAGs, runs, logs)
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://admin:admin123@postgres:5432/airflow
+    # Clé de chiffrement des connexions Airflow (Fernet key)
+    # Génère la tienne : python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    AIRFLOW__CORE__FERNET_KEY: 'ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg='
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__API__AUTH_BACKENDS: 'airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session'
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: 'true'
+    # Spark master visible depuis Airflow (même réseau Docker)
+    SPARK_MASTER_URL: spark://spark-master:7077
+    AIRFLOW_CONN_SPARK_DEFAULT: spark://spark-master:7077
+    # Connexion à la base applicative (pour les opérateurs qui écrivent en Gold)
+    RTE_DB_CONN: postgresql+psycopg2://rte_user:rte_pass@postgres:5432/rte_energy
+    # Chemin des données vu depuis le container Airflow
+    SPARK_DATA_ROOT: /opt/airflow/data
+    # Credentials API RTE (remplis dans .env avant de lancer)
+    RTE_CLIENT_ID: ${RTE_CLIENT_ID:-}
+    RTE_CLIENT_SECRET: ${RTE_CLIENT_SECRET:-}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./ingestion:/opt/airflow/ingestion
+    - ./spark:/opt/airflow/spark
+    - ./data:/opt/airflow/data
+    - ./dbt:/opt/airflow/dbt
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - lakehouse-net
+
+
+services:
+
+  # Spark Master — coordonne le cluster, reçoit les spark-submit
+  # UI : http://localhost:8080
+  spark-master:
+    image: apache/spark:3.5.1
+    container_name: spark-master
+    hostname: spark-master
+    user: root
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    environment:
+      SPARK_MASTER_HOST: spark-master
+      SPARK_MASTER_PORT: 7077
+      SPARK_MASTER_WEBUI_PORT: 8080
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    volumes:
+      - ./spark:/opt/spark/jobs
+      - ./data:/opt/spark/data
+    networks:
+      - lakehouse-net
+
+  # Spark Worker — exécute les tâches assignées par le master
+  spark-worker:
+    image: apache/spark:3.5.1
+    container_name: spark-worker
+    hostname: spark-worker
+    user: root
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    environment:
+      SPARK_WORKER_MEMORY: 2g
+      SPARK_WORKER_CORES: "2"
+      SPARK_WORKER_WEBUI_PORT: 8081
+    volumes:
+      - ./spark:/opt/spark/jobs
+      - ./data:/opt/spark/data
+    depends_on:
+      - spark-master
+    networks:
+      - lakehouse-net
+
+  # PostgreSQL — 2 bases : airflow (métadonnées) + rte_energy (données Gold)
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    hostname: postgres
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: airflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "admin", "-d", "airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - lakehouse-net
+
+  # Airflow Init — container one-shot : initialise la BDD et crée l'admin
+  airflow-init:
+    <<: *airflow-common
+    container_name: airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        echo "==> Initialisation de la base Airflow..."
+        airflow db migrate
+        echo "==> Création de l'utilisateur admin..."
+        airflow users create \
+          --username admin \
+          --firstname Admin \
+          --lastname RTE \
+          --role Admin \
+          --email admin@rte-lakehouse.local \
+          --password admin
+        echo "==> Init terminée."
+    restart: "no"
+
+  # Airflow Webserver — interface graphique des DAGs
+  # UI : http://localhost:8081  (admin/admin)
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: airflow-webserver
+    command: webserver
+    ports:
+      - "8081:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  # Airflow Scheduler — surveille les DAGs, déclenche les tâches
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  # Streamlit — dashboard interactif connecté à PostgreSQL Gold
+  # UI : http://localhost:8501
+  streamlit:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: streamlit
+    hostname: streamlit
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./dashboard:/app
+      - ./data:/app/data
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: rte_user
+      DB_PASSWORD: rte_pass
+      DB_NAME: rte_energy
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - lakehouse-net
+    restart: unless-stopped
+
+
+# Réseau interne — tous les services communiquent par nom de container
+networks:
+  lakehouse-net:
+    driver: bridge
+
+
+# Volume nommé pour la persistance PostgreSQL entre les restarts
+volumes:
+  postgres-data:
+    driver: local

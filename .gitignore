@@ -1,0 +1,25 @@
+# Credentials — ne jamais pousser
+.env
+
+# Données générées par le pipeline
+data/
+
+# Logs Airflow et dbt
+logs/
+dbt/logs/
+dbt/target/
+
+# Cache Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Fichiers générés par l'OS
+.DS_Store
+Thumbs.db
+
+# Notes personnelles
+explication.md
+
+# Dossier Claude Code
+.claude/
